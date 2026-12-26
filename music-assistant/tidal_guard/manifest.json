@@ -1,0 +1,13 @@
+{
+  "type": "plugin",
+  "domain": "tidal_guard",
+  "stage": "stable",
+  "name": "Tidal Guard",
+  "description": "Local Tidal stream failover and read-only traffic monitor.",
+  "codeowners": ["@local"],
+  "requirements": [],
+  "multi_instance": false,
+  "builtin": true,
+  "allow_disable": true,
+  "icon": "access-point-network"
+}

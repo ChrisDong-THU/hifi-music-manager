@@ -1,0 +1,6 @@
+/tidal_guard/tidal-guard
+/tidal-guard
+/*.exe
+/*.test
+/tidal-guard-*.tar.gz
+/tidal_guard*.json

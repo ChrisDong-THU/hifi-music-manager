@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 PROJECT = Path(__file__).resolve().parents[1]
-MODULES = ('shared-library', 'manager-service')
+MODULES = ('shared-library', 'manager-service', 'music-assistant')
 
 
 def run(args, **kwargs):

@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f5f5f5">
+<title>Tidal Guard</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root {
+  color-scheme:light;
+  --ink:#202124; --sub:#686d74; --axis:#717780; --panel:#fff;
+  --line:#e8eaed; --blue:#079fe4; --violet:#8867e8;
+  --pad:clamp(14px,2.8vw,26px); --gap:clamp(10px,2dvh,18px);
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:#f5f5f5; color:var(--ink);
+  font:13px/1.45 Roboto,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+main {
+  height:100vh; height:100dvh; max-height:740px; max-width:1080px; margin:auto;
+  padding:max(12px,env(safe-area-inset-top),2.6dvh) var(--pad) max(var(--gap),env(safe-area-inset-bottom));
+  display:grid; grid-template-rows:minmax(0,1fr) auto; gap:var(--gap);
+}
+.direct { --color:var(--blue) }
+.proxy { --color:var(--violet) }
+.panel,.route { background:var(--panel); border-radius:10px; box-shadow:0 1px 4px #16222b0a,0 0 0 1px #16222b05 }
+.panel {
+  display:grid; grid-template-rows:minmax(0,1fr); min-height:0;
+  padding:clamp(22px,5dvh,40px) var(--pad) clamp(12px,2.4dvh,22px);
+}
+#live {
+  --color:var(--blue);
+  position:absolute; right:0; pointer-events:none; white-space:nowrap;
+  display:flex; align-items:baseline; gap:4px;
+  color:color-mix(in srgb,var(--color) 70%,#0b243e);
+  font-size:10px; font-weight:500; line-height:1.25;
+  padding:5px 9px; border-radius:8px;
+  border:1px solid color-mix(in srgb,var(--color) 24%,white);
+  background:color-mix(in srgb,var(--color) 7%,white);
+  box-shadow:0 2px 5px #0c2b4210;
+}
+#live[hidden] { display:none }
+#speed { font-weight:600; font-size:13px; font-variant-numeric:tabular-nums }
+#live[data-line="proxy"] { --color:var(--violet) }
+#live[data-line="both"] { --color:#536789 }
+#live[data-line="idle"] { --color:#84919d }
+.plot { position:relative; min-width:0; min-height:0 }
+canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:pan-y; cursor:crosshair }
+#tip { position:absolute; pointer-events:none; padding:9px 12px; background:#fffffff7; border-radius:8px; font-size:12px; box-shadow:0 3px 16px #16222b1a; line-height:1.7 }
+#tip time { color:var(--sub) }
+#tip .direct,#tip .proxy { color:color-mix(in srgb,var(--color) 69%,#172639) }
+.cards {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:var(--gap);
+}
+.route {
+  --accent:color-mix(in srgb,var(--color) 69%,#172639);
+  padding:clamp(14px,2.4dvh,20px) var(--pad);
+}
+.route.preferred {
+  background:color-mix(in srgb,var(--color) 7%,white);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--color) 29%,white),0 1px 4px #16222b08;
+}
+.route header { display:flex; align-items:center; justify-content:space-between; color:var(--accent) }
+.route h2 { margin:0; font-size:15px; line-height:20px; font-weight:600 }
+#remaining { font-size:12px; font-weight:500 }
+.route:not(.preferred) #remaining { display:none }
+dl {
+  display:grid; grid-template-columns:1.5fr 1fr 1fr;
+  margin:clamp(12px,2.2dvh,18px) 0 0;
+}
+dl div { display:grid; row-gap:4px }
+dl div+div {
+  border-left:1px solid #243f5917;
+  padding-left:clamp(16px,3vw,38px);
+}
+dt { color:var(--sub); font-size:12px }
+dd { margin:0; font-size:18px; font-weight:500; line-height:28px; white-space:nowrap }
+.amount { font-size:22px; font-weight:600; letter-spacing:-.35px }
+.amount span { color:var(--sub); font-size:12px; font-weight:400; margin-left:4px; letter-spacing:normal }
+#notice { color:#a35a1c; font-size:12px; text-align:right }
+#notice:not(:empty) { margin:0 4px 6px }
+@media(min-height:800px) {
+  main { margin-block-start:min(6dvh,calc((100dvh - 740px) / 2)) }
+}
+@media(max-width:740px) {
+  .route { padding-inline:16px }
+  dl { grid-template-columns:1.7fr 1fr 1fr }
+  dl div+div { padding-left:14px }
+  dd { font-size:16px }
+  .amount { font-size:20px }
+}
+@media(max-width:640px) {
+  main { max-height:690px }
+}
+@media(max-width:560px) {
+  :root { --pad:12px; --gap:12px }
+  .panel { padding-inline:15px }
+  #live { padding:4px 7px }
+  #speed { font-size:12px }
+  .route { padding:14px }
+  .route h2 { font-size:14px }
+  #remaining { font-size:11px }
+  dl { grid-template-columns:1fr 1fr; margin-top:10px; row-gap:10px }
+  dl div { row-gap:1px }
+  dl div:first-child { grid-column:1/-1 }
+  dl div+div { border:0; padding:8px 0 0; border-top:1px solid #243f5917 }
+  dl div:last-child { text-align:right }
+  dt { font-size:11px }
+  dd { line-height:20px; font-size:15px }
+  .amount { line-height:26px }
+}
+@media(max-width:370px) {
+  .panel { padding-inline:11px }
+  .route { padding:11px }
+  #remaining { font-size:10px }
+}
+@media(max-height:540px) {
+  :root { --gap:7px; --pad:12px }
+  main { padding-block:5px 8px }
+  .panel { padding:18px 14px 9px }
+  #live { padding:3px 6px }
+  .route { padding-block:9px }
+  .route h2 { font-size:13px; line-height:18px }
+  dl { margin-top:6px; row-gap:5px }
+  dl div { row-gap:1px }
+  dd,.amount { line-height:22px }
+  .amount { font-size:18px }
+}
+@media(max-height:540px) and (max-width:560px) {
+  dl div+div { display:flex; align-items:center; justify-content:space-between; padding-top:4px }
+  dl div:nth-child(2) { padding-right:6px }
+  dl div:last-child { padding-left:6px }
+  dd { font-size:13px }
+}
+@media(max-height:400px) {
+  .panel { padding-block:14px 6px }
+}
+</style>
+</head>
+<body>
+<main>
+  <section class="panel" aria-label="最近五分钟的带宽趋势">
+    <div class="plot">
+      <canvas role="img" aria-label="直连和代理的实时带宽，单位 Mbps"></canvas>
+      <div id="live" hidden><b id="speed"></b> Mbps</div>
+      <div id="tip" hidden><time></time><div class="direct"></div><div class="proxy"></div></div>
+    </div>
+  </section>
+  <section aria-label="线路统计">
+    <div id="notice" role="status"></div>
+    <div class="cards">
+      <article class="route direct" aria-labelledby="direct-title">
+        <header>
+          <h2 id="direct-title">直连</h2>
+        </header>
+        <dl>
+          <div title="北京时间每日 00:00 清零"><dt>今日流量</dt><dd class="amount">—</dd></div>
+          <div title="活跃请求"><dt>请求</dt><dd class="active">—</dd></div>
+          <div title="异常次数"><dt>异常</dt><dd class="errors">—</dd></div>
+        </dl>
+      </article>
+      <article class="route proxy" aria-labelledby="proxy-title">
+        <header>
+          <h2 id="proxy-title">代理</h2>
+          <span id="remaining" role="timer"></span>
+        </header>
+        <dl>
+          <div title="北京时间每日 00:00 清零"><dt>今日流量</dt><dd class="amount">—</dd></div>
+          <div title="活跃请求"><dt>请求</dt><dd class="active">—</dd></div>
+          <div title="异常次数"><dt>异常</dt><dd class="errors">—</dd></div>
+        </dl>
+      </article>
+    </div>
+  </section>
+</main>
+<script>
+const $ = selector => document.querySelector(selector);
+const text = (selector, value) => $(selector).textContent = value;
+const timeFormat = new Intl.DateTimeFormat('zh-CN',{hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const clock = t => timeFormat.format(t*1000);
+const pad = n => String(n).padStart(2,'0');
+const canvas = $('canvas'), ctx = canvas.getContext('2d'), tip = $('#tip');
+const live=$('#live');
+let latest, pointer = null, online=false;
+
+function showPriority(s) {
+  const available=s && Object.values(s.hooks).some(Boolean);
+  const probing=s?.mode==='probe', fallback=s?.mode==='fallback';
+  const remaining=s ? Math.max(0,s.until-s.now) : 0;
+  const timer=pad(Math.floor(remaining/60))+':'+pad(remaining%60);
+  // Proxy remains preferred until the configured number of probes succeed.
+  const preferred=available?(s.mode==='direct'||fallback?'direct':'proxy'):null;
+  for(const name of ['direct','proxy']) {
+    const card=$('.route.'+name);
+    const selected=preferred===name;
+    card.classList.toggle('preferred',selected);
+    const label=(name==='direct'?'直连':'代理')+(selected?'优先':'');
+    card.querySelector('h2').setAttribute('aria-label',label);
+    card.title=selected?label:'';
+  }
+  text('#remaining',preferred!=='proxy'?'':probing?(s.probing?'后台测直连 ':'待测直连 ')+s.successes+'/'+(s.requiredSuccesses??3):timer+' 后检测');
+  text('#notice',!s?'连接中断'+(latest?' · 上次更新 '+clock(latest.now):''):
+    !available?'接口未接入，使用原生播放':!s.ready?'接入受限':
+    fallback?'代理异常，暂用直连 · '+Math.max(0,s.retryAt-s.now)+' 秒后重试代理':
+    probing?'代理优先 · 直连检测不阻塞播放':'');
+}
+
+function draw() {
+  if (!latest) return;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if(w<60 || h<40) return;
+  const dpr = window.devicePixelRatio||1;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)) {
+    canvas.width = Math.round(w*dpr);
+    canvas.height = Math.round(h*dpr);
+  }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  const css = getComputedStyle(document.documentElement);
+  const color = name => css.getPropertyValue('--'+name).trim();
+  const colors = [color('blue'),color('violet')];
+  const rows = latest.history.map(row => row.map(b=>b/125000));
+  const start = latest.now - rows.length;
+  const peak = Math.max(1,...rows.flat());
+  const lines = h<140?2:h<210?3:4;
+  const unit = 10**Math.floor(Math.log10(peak/lines));
+  const step = unit*[1,1.5,2,2.5,3,4,5,6,8,10].find(n=>n*unit*lines>=peak);
+  const max = lines*step;
+  const left = w<430?28:34, right = w-7, top=8, floor=h-24;
+  const dx = (right-left)/rows.length;
+  const x = i=>left+dx*(i+.5), y = n=>floor-n/max*(floor-top);
+
+  ctx.font='11px Roboto,Segoe UI,sans-serif';
+  ctx.textBaseline='middle';
+  ctx.textAlign='left';
+  ctx.fillStyle=color('axis');
+  ctx.strokeStyle=color('line');
+  ctx.lineWidth=1;
+  for(let i=0;i<=lines;i++) {
+    const yy = Math.round(y(i*step))+.5;
+    ctx.fillText(Number((i*step).toFixed(2)),0,yy);
+    ctx.setLineDash(i?[3,5]:[]);
+    ctx.beginPath(); ctx.moveTo(left,yy); ctx.lineTo(right,yy); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  const ticks = w<320?2:w<490?3:5;
+  for(let i=0;i<=ticks;i++) {
+    const t = start + rows.length*i/ticks;
+    ctx.textAlign = i===0?'left':i===ticks?'right':'center';
+    ctx.fillText(clock(t),left+(right-left)*i/ticks,h-7);
+  }
+
+  const dot = (px,py,c) => {
+    ctx.fillStyle=c;
+    ctx.beginPath(); ctx.arc(px,py,3.6,0,2*Math.PI); ctx.fill();
+    ctx.strokeStyle=color('panel'); ctx.lineWidth=1.6; ctx.stroke();
+  };
+  for(const [k,c] of colors.entries()) {
+    const samples=rows.map(row=>row[k]);
+    // Interpolate between measured values without overshooting peaks or crossing zero.
+    const slope=samples.map((v,i)=>{
+      const before=v-samples[i-1], after=samples[i+1]-v;
+      return before*after>0 ? 2*before*after/(before+after) : 0;
+    });
+    const fill=ctx.createLinearGradient(0,top,0,floor);
+    fill.addColorStop(0,c+'38'); fill.addColorStop(1,c+'05');
+    const path=new Path2D(), area=new Path2D();
+    let drawing=false;
+    for(let i=1;i<samples.length;i++) {
+      const a=samples[i-1], b=samples[i];
+      if(!a&&!b) {drawing=false; continue;}
+      if(!drawing) {
+        path.moveTo(x(i-1),y(a));
+        area.moveTo(x(i-1),floor);
+        area.lineTo(x(i-1),y(a));
+      }
+      for(const line of [path,area]) line.bezierCurveTo(x(i-1)+dx/3,y(a+slope[i-1]/3),x(i)-dx/3,y(b-slope[i]/3),x(i),y(b));
+      drawing=true;
+    }
+    if(drawing) area.lineTo(x(samples.length-1),floor);
+    ctx.fillStyle=fill; ctx.fill(area);
+    ctx.strokeStyle=c; ctx.lineJoin='round'; ctx.lineWidth=w<500?1.6:1.9;
+    ctx.stroke(path);
+    if(samples.at(-1)>0) dot(x(samples.length-1),y(samples.at(-1)),c);
+  }
+  // Choose the clearer side of the last point. Account for the curve beneath
+  // the label, and keep both the label and its leader inside the plot.
+  live.hidden=!online;
+  if(online) {
+    const [d,p]=rows.at(-1);
+    const both=d>0 && p>0;
+    const line=both?'both':d?'direct':p?'proxy':'idle';
+    live.dataset.line=line;
+    const value=(both?'合计 ':'')+(d+p).toFixed(2);
+    if($('#speed').textContent!==value) text('#speed',value);
+    const pointX=x(rows.length-1), pointY=y(Math.max(d,p));
+    const labelHeight=live.offsetHeight;
+    // Check whole segments, including jumps to zero, not just their endpoints.
+    const recent=rows.slice(-Math.ceil(live.offsetWidth/dx)-1);
+    const segments=[];
+    for(let i=1;i<recent.length;i++) {
+      for(let k=0;k<2;k++) {
+        const a=recent[i-1][k], b=recent[i][k];
+        if(a||b) segments.push([y(Math.max(a,b)),y(Math.min(a,b))]);
+      }
+    }
+    let labelY=0, best=Infinity;
+    const limit=Math.min(100,Math.max(24,floor*.28));
+    for(let gap=10; gap<=limit; gap+=4) {
+      for(const position of [pointY-gap-labelHeight,pointY+gap]) {
+        if(position<0 || position+labelHeight>floor) continue;
+        let score=gap+(position>pointY?6:0);
+        for(const [lo,hi] of segments) {
+          if(hi>=position-5 && lo<=position+labelHeight+5) score+=100;
+        }
+        if(score<best) { labelY=position; best=score; }
+      }
+      if(gap>=best) break;
+    }
+    const above=labelY<pointY;
+    live.style.top=labelY+'px';
+    const ink=both?'#536789':d?colors[0]:p?colors[1]:'#84919d';
+    ctx.strokeStyle=ink; ctx.lineWidth=1;
+    ctx.beginPath(); ctx.moveTo(pointX,pointY+(above?-4:4));
+    ctx.lineTo(pointX,above?labelY+labelHeight:labelY); ctx.stroke();
+    if(!d && !p) dot(pointX,pointY,ink);
+  }
+  tip.hidden=pointer===null;
+  if(pointer===null) return;
+  const i=Math.max(0,Math.min(rows.length-1,Math.floor((pointer-left)/dx)));
+  ctx.strokeStyle=color('axis'); ctx.lineWidth=1; ctx.setLineDash([3,4]);
+  ctx.beginPath(); ctx.moveTo(x(i),top); ctx.lineTo(x(i),floor); ctx.stroke();
+  ctx.setLineDash([]);
+  rows[i].forEach((value,k)=>{if(value>0) dot(x(i),y(value),colors[k]);});
+  text('#tip time',clock(start+i));
+  text('#tip .direct','直连  '+rows[i][0].toFixed(2)+' Mbps');
+  text('#tip .proxy','代理  '+rows[i][1].toFixed(2)+' Mbps');
+  tip.style.left=Math.max(0,Math.min(w-tip.offsetWidth,x(i)+(x(i)>w/2?-tip.offsetWidth-10:10)))+'px';
+  tip.style.top=Math.max(0,(h-tip.offsetHeight)/2)+'px';
+}
+
+canvas.onpointermove=canvas.onpointerdown=e=>{pointer=e.clientX-canvas.getBoundingClientRect().left; draw();};
+canvas.onpointerleave=canvas.onpointercancel=()=>{pointer=null; draw();};
+new ResizeObserver(draw).observe(canvas);
+
+function render(s) {
+  latest=s;
+  online=true;
+  document.querySelectorAll('.route').forEach((card,i)=>{
+    const n=s.total[i];
+    const scale=Math.min(4,Math.floor(Math.log2(Math.max(n,1))/10));
+    const unit=document.createElement('span');
+    unit.textContent=['B','KiB','MiB','GiB','TiB'][scale];
+    card.querySelector('.amount').replaceChildren((n/1024**scale).toFixed(scale?2:0),unit);
+    card.querySelector('.active').textContent=s.active[i];
+    card.querySelector('.errors').textContent=s.errors[i];
+  });
+  showPriority(s);
+  draw();
+}
+async function poll() {
+  try {
+    const res=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(4000)});
+    if(!res.ok) throw Error();
+    render(await res.json());
+  } catch {
+    online=false;
+    live.hidden=true;
+    showPriority(null);
+  } finally {setTimeout(poll,1000);}
+}
+poll();
+</script>
+</body>
+</html>
