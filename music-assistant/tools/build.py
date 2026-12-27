@@ -26,7 +26,10 @@ def package(plugin, binary, output):
     for name in ("checks.py", "README.md", "provider/__init__.py", "provider/plugin.py",
                  "provider/manifest.json", "provider/icon_monochrome.svg"):
         files[name] = plugin / name
-    files[f"provider/{plugin.name}"] = binary
+    if binary is not None:
+        files[f"provider/{plugin.name}"] = binary
+    if plugin.name == "source-selector":
+        files["provider/priority.py"] = plugin / "provider/priority.py"
     if plugin.name == "network-guard":
         # The Go dashboard embeds the same shield in both themes.
         files["provider/icon.svg"] = files["provider/icon_dark.svg"] = plugin / "worker/web/favicon.svg"
@@ -47,15 +50,19 @@ def package(plugin, binary, output):
 
 
 def build(plugin, go, arch, output):
-    env = dict(os.environ, GOOS="linux", GOARCH=arch, CGO_ENABLED="0", GOWORK="off",
-               GOPATH=str(DOWNLOADS / "go-manager"), GOCACHE=str(DOWNLOADS / "go-manager-cache"))
     output.mkdir(parents=True, exist_ok=True)
-    destination = output / f"{plugin.name}-linux-{arch}.tar.gz"
+    worker = plugin / "worker"
     with tempfile.TemporaryDirectory(dir=output) as tmp:
-        binary = Path(tmp) / plugin.name
-        subprocess.run([go, "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-                        "-ldflags=-s -w", "-o", binary, "."],
-                       cwd=plugin / "worker", env=env, check=True)
+        binary = None
+        if worker.is_dir():
+            env = dict(os.environ, GOOS="linux", GOARCH=arch, CGO_ENABLED="0", GOWORK="off",
+                       GOPATH=str(DOWNLOADS / "go-manager"), GOCACHE=str(DOWNLOADS / "go-manager-cache"))
+            binary = Path(tmp) / plugin.name
+            subprocess.run([go, "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
+                            "-ldflags=-s -w", "-o", binary, "."],
+                           cwd=worker, env=env, check=True)
+        suffix = f"-linux-{arch}" if binary else ""
+        destination = output / f"{plugin.name}{suffix}.tar.gz"
         archive = Path(tmp) / destination.name
         package(plugin, binary, archive)
         archive.replace(destination)
@@ -72,10 +79,11 @@ def main():
     args = parser.parse_args()
     bundled = DOWNLOADS / "go-admin/go/bin" / ("go.exe" if os.name == "nt" else "go")
     go = shutil.which(args.go) if args.go else (bundled if bundled.is_file() else shutil.which("go"))
-    if not go:
+    selected = [plugins[args.plugin]] if args.plugin else plugins.values()
+    if not go and any((plugin / "worker").is_dir() for plugin in selected):
         parser.error("Go compiler not found. Use --go PATH.")
-    for plugin in [plugins[args.plugin]] if args.plugin else plugins.values():
-        print(build(plugin, Path(go).resolve(), args.arch, args.output.resolve()))
+    for plugin in selected:
+        print(build(plugin, Path(go).resolve() if go else None, args.arch, args.output.resolve()))
 
 
 if __name__ == "__main__":

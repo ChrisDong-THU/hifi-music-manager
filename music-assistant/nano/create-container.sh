@@ -15,7 +15,7 @@ docker volume inspect music-assistant-data >/dev/null
 }
 # Network Guard is required on nano. Other plugins are opt-in.
 plugins=()
-for plugin in network-guard netease-listen-sync; do
+for plugin in network-guard netease-listen-sync source-selector; do
     dir="/opt/$plugin"
     if [[ $plugin != network-guard && ! -d $dir ]]; then
         continue

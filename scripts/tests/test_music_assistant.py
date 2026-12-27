@@ -21,14 +21,16 @@ class PluginTests(unittest.TestCase):
         domains = {}
         for name, plugin in plugins.items():
             with self.subTest(plugin=name):
-                module = (plugin / 'worker/go.mod').read_text(encoding='utf-8').splitlines()[0]
-                self.assertEqual(module, 'module hifi.local/' + name)
+                if name != 'source-selector':
+                    module = (plugin / 'worker/go.mod').read_text(encoding='utf-8').splitlines()[0]
+                    self.assertEqual(module, 'module hifi.local/' + name)
                 manifest = json.loads((plugin / 'provider/manifest.json').read_text(encoding='utf-8'))
                 self.assertEqual(manifest['type'], 'plugin')
                 self.assertNotIn(manifest['domain'], domains)
                 domains[manifest['domain']] = name
         self.assertEqual(domains['tidal_guard'], 'network-guard')
         self.assertEqual(domains['netease_listens'], 'netease-listen-sync')
+        self.assertEqual(domains['source_selector'], 'source-selector')
 
     def test_package_contains_only_runtime_files_and_checks(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -38,21 +40,29 @@ class PluginTests(unittest.TestCase):
             for name, plugin in build.plugin_dirs().items():
                 with self.subTest(plugin=name):
                     output = tmp / 'package.tar.gz'
-                    build.package(plugin, binary, output)
+                    if name == 'source-selector':
+                        output = build.build(plugin, None, 'arm64', tmp)
+                        self.assertEqual(output.name, 'source-selector.tar.gz')
+                    else:
+                        build.package(plugin, binary, output)
                     with tarfile.open(output) as archive:
                         worker = 'provider/' + name
                         expected = {
                             'provider/manifest.json', 'provider/__init__.py', 'provider/plugin.py',
                             'provider/icon.svg', 'provider/icon_dark.svg', 'provider/icon_monochrome.svg',
-                            'checks.py', 'mount.sh', 'preflight.py', 'README.md', worker,
+                            'checks.py', 'mount.sh', 'preflight.py', 'README.md',
                         }
+                        if name == 'source-selector':
+                            expected.add('provider/priority.py')
+                        else:
+                            expected.add(worker)
+                            self.assertEqual(archive.extractfile(worker).read(), binary.read_bytes())
                         if name == 'network-guard':
                             expected.add('LICENSE.x-net')
                             favicon = (plugin / 'worker/web/favicon.svg').read_bytes()
                             for icon in ('provider/icon.svg', 'provider/icon_dark.svg'):
                                 self.assertEqual(archive.extractfile(icon).read(), favicon)
                         self.assertCountEqual(archive.getnames(), expected)
-                        self.assertEqual(archive.extractfile(worker).read(), binary.read_bytes())
                         for member in archive:
                             self.assertTrue(member.isfile())
                             executable = member.name in (worker, 'mount.sh')

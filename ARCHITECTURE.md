@@ -29,6 +29,8 @@ flowchart LR
 
 [NetEase Listen Sync](music-assistant/plugins/netease-listen-sync/README.md) 独立于 Network Guard。Python 适配层只接收实际取流的网易云实例的播放回调，复用该实例的账号和歌曲 ID 上报。Go 子进程通过私有管道接收进度，按播放器跟踪本次收听、判断完成条件并去重。登录凭据不传给 Go 子进程。插件不匹配曲库，也不读写音乐文件。
 
+[Source Selector](music-assistant/plugins/source-selector/README.md) 在 Music Assistant 的专辑控制器上为已关联的来源增加版本卡片，按专辑优先级或手动选择的来源构建整专播放列表。适配层使用原生账号权限、来源 ID、缓存和队列解析，不接管全局取流排序。
+
 ## 数据权威与身份
 
 正式音频的标签、内嵌封面和公共歌手资料是资源权威。曲库索引可以重扫；管理数据库还保存不可重建的草稿和待清理路径，不能当作缓存删除。

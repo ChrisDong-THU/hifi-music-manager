@@ -125,7 +125,7 @@ Nano 可通过同一条 ChmlFrp HTTPS 隧道提供公网管理 Web 和 WebDAV。
 | --- | --- |
 | [`manager-service/`](../manager-service) | Go 管理 API、React/MUI 前端、WebDAV 和音源分析 |
 | [`shared-library/`](../shared-library) | 资源格式、盘身份和安全文件访问 |
-| [`music-assistant/`](../music-assistant) | Network Guard 和 NetEase Listen Sync 插件、通用打包工具及 nano 部署脚本 |
+| [`music-assistant/`](../music-assistant) | Network Guard、NetEase Listen Sync 和 Source Selector 插件、通用打包工具及 nano 部署脚本 |
 | [`deployment/`](../deployment) | 离线构建、预检、安装与失败回退 |
 | [`scripts/`](../scripts) | 本机启动、构建与更新 |
 | [`docs/`](./) | 开发、接口与数据规则 |

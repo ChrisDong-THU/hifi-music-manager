@@ -15,7 +15,7 @@ sudo /opt/ma-webdav/create-container.sh "$IMAGE" music-assistant-next
 
 创建前核对当前容器参数和外接盘身份。脚本按 nano 的既有部署复用 `music-assistant-data`、`music-assistant-cache` 和 `/opt/network-guard`，有新增参数时应先同步到脚本。只有预检通过后才安排停机。按照升级流程备份数据、停止并临时改名旧容器，再把新容器改名为 `music-assistant` 并启动。不要同时运行共享数据卷的两个实例。核对服务器身份和服务状态后再清理旧容器，保留数据卷。涉及数据库迁移时按备份恢复，不直接运行旧镜像。
 
-若已安装 [NetEase Listen Sync](../plugins/netease-listen-sync/README.md)，脚本会检测 `/opt/netease-listen-sync`，执行独立的断网预检并追加只读挂载。预检失败时停止创建容器。目录不存在时保持原来的挂载。
+脚本会检测可选插件 [NetEase Listen Sync](../plugins/netease-listen-sync/README.md) 和 [Source Selector](../plugins/source-selector/README.md) 的安装目录 `/opt/netease-listen-sync` 和 `/opt/source-selector`，分别执行断网预检并追加只读挂载。首次安装新插件需要用更新后的创建脚本重建容器。预检失败时停止创建容器。升级时若 Source Selector 不兼容，保留原容器，移开该插件目录后可使用原生选源。
 
 ## 主机文件
 

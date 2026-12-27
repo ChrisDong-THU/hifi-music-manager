@@ -1,0 +1,12 @@
+{
+  "type": "plugin",
+  "domain": "source_selector",
+  "name": "Source Selector",
+  "description": "设置专辑来源优先级，通过其他版本选择整张专辑的音乐源。",
+  "codeowners": ["@local"],
+  "multi_instance": false,
+  "builtin": true,
+  "allow_disable": true,
+  "requirements": [],
+  "icon": "playlist-check"
+}

@@ -1,11 +1,12 @@
 # Music Assistant 插件
 
-两个插件可以分别构建、安装和卸载。目录名、Go 模块末段、可执行文件和主机安装目录统一使用小写连字符名称。Music Assistant 通过清单中的 `domain` 关联原有插件配置。
+各插件可以分别构建、安装和卸载。目录名、Go 模块末段、可执行文件和主机安装目录统一使用小写连字符名称。Music Assistant 通过清单中的 `domain` 关联原有插件配置。
 
 | 插件 | 主机目录 | Music Assistant 标识 |
 | --- | --- | --- |
 | [Network Guard](plugins/network-guard/README.md) | `/opt/network-guard` | `tidal_guard` |
 | [NetEase Listen Sync](plugins/netease-listen-sync/README.md) | `/opt/netease-listen-sync` | `netease_listens` |
+| [Source Selector](plugins/source-selector/README.md) | `/opt/source-selector` | `source_selector` |
 
 ## 开发目录
 
@@ -13,15 +14,16 @@
 music-assistant/
 ├── plugins/
 │   ├── network-guard/
-│   └── netease-listen-sync/
+│   ├── netease-listen-sync/
+│   └── source-selector/
 ├── tools/                         构建、镜像预检入口和只读挂载脚本
 └── nano/                          主机容器、WebDAV 信任和日志过滤
 ```
 
 每个插件包含以下内容。
 
-- `provider/` 放置清单、图标、Python 入口和 Music Assistant 适配层。入口在 `__init__.py`，实现位于 `plugin.py`。包内的默认、深色和单色图标分别为 `icon.svg`、`icon_dark.svg` 和 `icon_monochrome.svg`，统一使用 24 × 24 画布。Network Guard 的默认和深色图标在打包时直接取自看板的 `worker/web/favicon.svg`。
-- `worker/` 是独立的 Go 模块，包含业务逻辑与测试。Network Guard 的看板资源位于 `worker/web/`，预览程序位于 `worker/cmd/preview/`。
+- `provider/` 放置清单、图标、Python 入口和 Music Assistant 适配层。入口在 `__init__.py`，主实现位于 `plugin.py`。Source Selector 的优先级设置与排序逻辑位于 `priority.py`。包内的默认、深色和单色图标分别为 `icon.svg`、`icon_dark.svg` 和 `icon_monochrome.svg`，统一使用 24 × 24 画布。Network Guard 的默认和深色图标在打包时直接取自看板的 `worker/web/favicon.svg`。
+- 可选的 `worker/` 是独立的 Go 模块，包含业务逻辑与测试。Network Guard 的看板资源位于 `worker/web/`，预览程序位于 `worker/cmd/preview/`。
 - `checks.py` 提供异步函数 `check(manifest)`，用于在目标镜像里验证插件。共享入口负责加载清单、检查目录冲突和输出挂载目标。
 - `README.md` 说明插件的设置、行为和限制。第三方许可文件放在插件目录下，随包分发。
 
@@ -34,9 +36,10 @@ python -B scripts/check.py --race
 python -B music-assistant/tools/build.py
 python -B music-assistant/tools/build.py network-guard
 python -B music-assistant/tools/build.py netease-listen-sync
+python -B music-assistant/tools/build.py source-selector
 ```
 
-不传插件名时构建全部插件。产物为 `downloads/music-assistant/<插件名>-linux-<架构>.tar.gz`。每个包自带 `mount.sh` 和预检代码，只有包内的 `provider/` 挂入运行容器。构建过程不会向源码目录写入程序或依赖。
+不传插件名时构建全部插件。产物为 `downloads/music-assistant/<插件名>-linux-<架构>.tar.gz`，纯 Python 插件使用跨架构的 `<插件名>.tar.gz`。每个包自带 `mount.sh` 和预检代码，只有包内的 `provider/` 挂入运行容器。构建过程不会向源码目录写入程序或依赖。
 
 ## Docker 安装
 
