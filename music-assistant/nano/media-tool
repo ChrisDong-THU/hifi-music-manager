@@ -1,0 +1,19 @@
+#!/bin/bash
+# Installed as ffmpeg and ffprobe ahead of the image's own executables.
+set -eu
+tool=${0##*/}
+case "$tool" in ffmpeg|ffprobe) ;; *) exit 2 ;; esac
+export PATH=${PATH#*:}
+real=$(command -v "$tool")
+[[ "$real" != "$0" && "$real" = /* ]] || exit 126
+
+# Preserve the media process PID, signals, stdout and exit status. Filter only
+# diagnostic output. Some ffmpeg errors repeat the input URL verbatim.
+case "$*" in
+    *@*|*[Aa]uthorization:*)
+        exec "$real" "$@" 2> >(LC_ALL=C sed -u -E \
+            -e 's#(https?://)[^/[:space:]]+@#\1[redacted]@#gI' \
+            -e 's#(Authorization:).*#\1 [redacted]#I' >&2)
+        ;;
+    *) exec "$real" "$@" ;;
+esac

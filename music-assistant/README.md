@@ -43,6 +43,8 @@ tar -czf tidal-guard-linux-arm64.tar.gz README.md guard-mount.sh tidal_guard/man
 
 ## nano 上安装和更新
 
+**已配置本地 WebDAV 证书的 nano** 请使用 [持久化容器创建脚本](nano/README.md)。它会执行下文的插件预检，同时挂载本地 CA 和日志过滤工具。下方通用创建示例不包含这两项，直接套用会丢失修复。
+
 1. 将安装包解压到固定目录，例如 `/opt/tidal-guard`，确保可执行文件有执行权限。启动 Clash 或兼容的代理服务。默认端口可用时无需配置文件。
 2. 先检查目标镜像。当前容器可按下列命令获取镜像 ID。升级时把 IMAGE 替换为准备部署的目标镜像。预检在断网的临时容器中定位 Python 路径、核对 Tidal 方法签名、加载插件选项、启动 Go 进程并验证状态页和卸载行为，不挂载生产数据。
 

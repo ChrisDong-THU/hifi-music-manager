@@ -4,3 +4,7 @@
 /*.test
 /tidal-guard-*.tar.gz
 /tidal_guard*.json
+/nano/*.crt
+/nano/*.pem
+/nano/*.key
+/nano/bin/
