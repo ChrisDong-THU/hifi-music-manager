@@ -10,7 +10,7 @@ from music_assistant.models.plugin import PluginProvider
 from music_assistant_models.enums import CoreState, EventType, ListingType
 from music_assistant_models.errors import MediaNotFoundError, MusicAssistantError, SetupFailedError
 
-from .priority import PRIORITY, album_sources, entries, reconcile, reorder
+from . import priority
 
 MISSING = object()
 
@@ -30,31 +30,65 @@ def card(album, mapping, provider):
 class SourceSelector(PluginProvider):
     unsubscribe = None
 
-    def source_order(self, names):
-        saved = self.config.get_value(PRIORITY, "") or ""
-        return reconcile(saved, names, self.mass.config.get("providers", {}))
+    @property
+    def values_path(self):
+        return f"providers/{self.instance_id}/values"
 
     async def get_config_entries(self):
         # MA also requests entries before handle_async_init, while sources are still loading.
-        names = album_sources(self.mass.music.providers)
-        return entries(self.source_order(names), names)
+        names = priority.source_names(self.mass.music.providers, display=True)
+        return priority.entries(getattr(self, "ranks", ()), names)
+
+    async def update_config(self, config, changed_keys):
+        # MA persists the edited field first. Use the previous order to find its swap
+        # partner and restore cleared or stale selections before the form refreshes.
+        edits = {
+            f"values/{key}": (index, key)
+            for index, key in enumerate(priority.slots(self.ranks))
+            if f"values/{key}" in changed_keys
+        }
+        await super().update_config(config, changed_keys - edits.keys())
+        if not edits:
+            return
+        order = list(self.ranks)
+        visible = priority.source_names(self.mass.music.providers)
+        for index, key in edits.values():
+            chosen = config.get_value(key)
+            if order[index] in visible and chosen in visible and chosen in self.ranks:
+                other = order.index(chosen)
+                order[index], order[other] = order[other], order[index]
+        self.set_order(order, immediate=True)
 
     async def handle_config_action(self, action):
-        names = album_sources(self.mass.music.providers)
-        order = reorder(self.source_order(names), names, action)
-        self.set_order(order, immediate=True)
-        return entries(order, names)
+        if action != priority.RESET:
+            return await super().handle_config_action(action)
+        names = priority.source_names(self.mass.music.providers)
+        self.set_order(priority.reset_visible(self.ranks, names), immediate=True)
+        return await self.get_config_entries()
 
     def set_order(self, order, *, immediate=False):
-        value = ",".join(order)
-        if value != self.config.get_value(PRIORITY, ""):
-            self._update_config_value(PRIORITY, value, immediate=immediate)
+        # Write the entire permutation together. Keep unrelated MA settings intact.
+        saved = self.mass.config.get(self.values_path, {})
+        values = {
+            k: v for k, v in saved.items() if k != priority.LEGACY_ORDER and not priority.is_slot(k)
+        }
+        fields = priority.slots(order)
+        values.update(fields)
+        if values != saved:
+            self.mass.config.set(self.values_path, values, immediate=immediate)
+        for key, source in fields.items():
+            if key in self.config.values:
+                self.config.values[key].value = source
         self.ranks = {key: index for index, key in enumerate(order)}
 
     async def sync_sources(self, event=None):
         # The initial sort must wait for all providers, regardless of their startup order.
         if self.unsubscribe and self.mass.state == CoreState.RUNNING:
-            self.set_order(self.source_order(album_sources(self.mass.providers)))
+            saved = self.mass.config.get(self.values_path, {})
+            names = priority.source_names(self.mass.providers)
+            order = priority.reconcile(saved, names, self.mass.config.get("providers", {}))
+            if order != list(self.ranks) or priority.LEGACY_ORDER in saved:
+                self.set_order(order)
 
     async def handle_async_init(self):
         self.ranks = {}

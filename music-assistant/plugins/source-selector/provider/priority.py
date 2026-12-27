@@ -1,120 +1,103 @@
-"""Build the native options page and keep stable ranks across provider reloads."""
+"""Native Music Assistant controls for ordering album sources."""
 
-import re
 from collections import Counter
+from collections.abc import Iterable, Mapping
 
-from music_assistant_models.config_entries import ConfigEntry
+from music_assistant_models.config_entries import ConfigEntry, ConfigValueOption
 from music_assistant_models.enums import ConfigEntryType, MediaType, ProviderType
-from music_assistant_models.errors import ActionUnavailable
 
-PRIORITY = "album_priority"
+LEGACY_ORDER = "album_priority"
+RANK_PREFIX = "rank_"
 RESET = "alphabetical"
-UP = "up:"
+DEFAULT_NAMES = {
+    ("tidal", "Tidal"): "TIDAL",
+    ("neteasecloudmusic", "NetEase Cloud Music"): "网易云音乐",
+    ("webdav", "WebDav Provider"): "WebDAV",
+}
 
 
-def album_sources(providers):
-    """Key by account, not service name. Source names can change or repeat."""
-    return {
-        p.instance_id: p.name
+def source_names(providers, *, display=False) -> dict[str, str]:
+    """Sort by MA's original names. Shorten standard labels only in the dropdowns."""
+    names = {
+        p.instance_id: DEFAULT_NAMES.get((p.domain, p.name), p.name) if display else p.name
         for p in providers
         if p.type == ProviderType.MUSIC and MediaType.ALBUM in p.supported_media_types
     }
+    if not display:
+        return names
+    counts = Counter(names.values())
+    return {key: name if counts[name] == 1 else f"{name} ({key})" for key, name in names.items()}
 
 
 def alphabetical(names: dict[str, str]) -> list[str]:
     return sorted(names, key=lambda key: (names[key].casefold(), key))
 
 
-def reconcile(saved: str, names: dict[str, str], configured: dict) -> list[str]:
+def reset_visible(order: Iterable[str], names: dict[str, str]) -> list[str]:
+    """Reorder only the slots this user can see."""
+    result = list(order)
+    visible = iter(alphabetical({key: names[key] for key in result if key in names}))
+    return [next(visible) if key in names else key for key in result]
+
+
+def slots(order: Iterable[str]) -> dict[str, str]:
+    return {f"{RANK_PREFIX}{i}": source for i, source in enumerate(order, 1)}
+
+
+def is_slot(key: str) -> bool:
+    return key.startswith(RANK_PREFIX) and key.removeprefix(RANK_PREFIX).isdecimal()
+
+
+def reconcile(values: Mapping, names: dict[str, str], configured: Mapping) -> list[str]:
     """Keep offline accounts in place and append newly discovered album sources."""
-    ordered = {}
-    # Existing settings may contain service domains. Expand them into stable instance IDs.
-    for token in re.split(r"[,，\s]+", saved):
-        if not token:
-            continue
-        if token in configured:
-            ordered[token] = None
-        else:
-            for key, config in configured.items():
-                if config["domain"] == token.casefold():
-                    ordered[key] = None
-    ordered.update(dict.fromkeys(alphabetical(names)))
-    return list(ordered)
+    keys = sorted(filter(is_slot, values), key=lambda k: int(k.removeprefix(RANK_PREFIX)))
+    saved = [values[key] for key in keys]
+    if not keys and isinstance(previous := values.get(LEGACY_ORDER), str):
+        saved = [key.strip() for key in previous.split(",")]
+    retained = (key for key in saved if isinstance(key, str) and key in configured)
+    return list(dict.fromkeys([*retained, *alphabetical(names)]))
 
 
-def reorder(order: list[str], names: dict[str, str], action: str) -> list[str]:
-    """Move visible accounts only, leaving temporarily offline slots untouched."""
-    visible = [key for key in order if key in names]
-    if action == RESET:
-        visible = alphabetical(names)
-    elif action.startswith(UP) and (key := action.removeprefix(UP)) in visible:
-        index = visible.index(key)
-        if index:
-            visible[index - 1], visible[index] = visible[index], visible[index - 1]
-    else:
-        raise ActionUnavailable("音乐源已变化，请重新打开设置。")
-    updated = iter(visible)
-    return [next(updated) if key in names else key for key in order]
-
-
-def entries(order: list[str], names: dict[str, str]) -> tuple[ConfigEntry, ...]:
-    rows = [
-        ConfigEntry(
-            key=PRIORITY,
-            type=ConfigEntryType.STRING,
-            hidden=True,
-            required=False,
-            default_value="",
-            value=",".join(order),
-        ),
-        ConfigEntry(
-            key="priority_heading",
-            type=ConfigEntryType.DIVIDER,
-            label="专辑音乐源优先级",
-            required=False,
-        ),
-    ]
-    counts = Counter(names.values())
-    visible = [key for key in order if key in names]
+def entries(order: Iterable[str], names: dict[str, str]) -> tuple[ConfigEntry, ...]:
+    # Preserve slot numbers when an account is temporarily unavailable.
+    visible = [(slot, key) for slot, key in slots(order).items() if key in names]
     if not visible:
-        rows.append(
+        return (
             ConfigEntry(
                 key="no_sources",
                 type=ConfigEntryType.LABEL,
                 required=False,
-                label="暂无可用的专辑音乐源，添加后会自动显示。",
-            )
+                label="添加支持专辑的音乐源后，即可设置优先级。",
+            ),
         )
-    for position, key in enumerate(visible, 1):
-        name = names[key]
-        if counts[name] > 1:
-            name = f"{name} ({key})"
-        label = f"{position}.  {name}"
-        if position == 1:
-            rows.append(
-                ConfigEntry(
-                    key="first", type=ConfigEntryType.LABEL, required=False, label=f"{label}  ·  首选"
-                )
-            )
-        else:
-            rows.append(
-                ConfigEntry(
-                    key=f"rank_{position}",
-                    type=ConfigEntryType.ACTION,
-                    label=f"{label}    ↑ 上移",
-                    action=UP + key,
-                    required=False,
-                )
-            )
-    if len(visible) > 1:
+    options = [ConfigValueOption(value=key, title=names[key]) for _, key in visible]
+    multiple = len(visible) > 1
+    rows = [
+        ConfigEntry(
+            key="priority_heading", type=ConfigEntryType.DIVIDER, label="专辑音源优先级", required=False
+        )
+    ]
+    for index, (slot, key) in enumerate(visible):
         rows.append(
             ConfigEntry(
-                key=RESET,
-                type=ConfigEntryType.ACTION,
-                action=RESET,
-                label="按名称重新排序",
+                key=slot,
+                type=ConfigEntryType.STRING,
+                label="首选音源" if index == 0 else f"备选音源 {index}",
+                value=key,
+                options=options,
+                # The native clear button submits None. Let update_config restore the slot.
                 required=False,
-                description="调整立即生效。新增音乐源自动排在末尾。",
+                immediate_apply=True,
+                read_only=not multiple,
+                description=(
+                    "选择其他音源会交换两者的顺位，调整立即生效。" if index == 0 and multiple else None
+                ),
+            )
+        )
+    if multiple:
+        rows.append(
+            ConfigEntry(
+                key=RESET, type=ConfigEntryType.ACTION, action=RESET, label="按名称排序", required=False
             )
         )
     return tuple(rows)

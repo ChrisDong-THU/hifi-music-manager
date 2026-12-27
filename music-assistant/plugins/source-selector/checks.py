@@ -11,12 +11,11 @@ from music_assistant.controllers.player_queues.media_resolver import MediaResolv
 from music_assistant.helpers.api import APICommandHandler
 from music_assistant.helpers.uri import parse_uri
 from music_assistant_models.config_entries import ProviderConfig
-from music_assistant_models.enums import CoreState, EventType, MediaType, ProviderType
-from music_assistant_models.errors import ActionUnavailable, MediaNotFoundError, SetupFailedError
+from music_assistant_models.enums import ConfigEntryType, CoreState, EventType, MediaType, ProviderType
+from music_assistant_models.errors import MediaNotFoundError, SetupFailedError
 from music_assistant_models.media_items import Album, ProviderMapping, Track
 
-from provider import setup
-from provider.priority import PRIORITY, RESET, UP
+from provider import priority, setup
 
 
 class TestMass:
@@ -31,11 +30,8 @@ class TestMass:
         self.subscribe = Mock(return_value=Mock())
         self.config = SimpleNamespace(
             get_raw_core_config_value=lambda *args: args[-1],
-            get={"providers": self.configured}.get,
-            set_raw_provider_config_value=lambda instance, key, value, **kw: self.saved.update(
-                {key: value}
-            ),
-            get_raw_provider_config_value=lambda instance, key: self.saved.get(key),
+            get=lambda path, default=None: self.configured if path == "providers" else self.saved,
+            set=self.save,
         )
         self.streams = SimpleNamespace(get_config_value=lambda *args, **kwargs: "best_quality")
         self.music = SimpleNamespace(
@@ -44,6 +40,10 @@ class TestMass:
             get_visible_provider=self.get_provider,
             resolve_visible_provider=self.get_provider,
         )
+
+    def save(self, path, values, immediate=False):
+        assert path == "providers/source_selector/values"
+        self.saved = values
 
     def register_api_command(self, name, func, **kwargs):
         self.command_handlers[name] = APICommandHandler.parse(name, func, **kwargs)
@@ -84,12 +84,12 @@ async def uncached(mass, listing, uri, assemble, **kwargs):
     return (await assemble()).items
 
 
-async def make_plugin(mass, manifest, saved=""):
+async def make_plugin(mass, manifest):
     raw = {
         "domain": manifest.domain,
         "instance_id": manifest.domain,
         "type": "plugin",
-        "values": {PRIORITY: saved},
+        "values": mass.saved,
     }
     plugin = await setup(mass, manifest, ProviderConfig.parse((), raw))
     plugin.config = ProviderConfig.parse(await plugin.get_config_entries(), raw)
@@ -97,52 +97,87 @@ async def make_plugin(mass, manifest, saved=""):
     return plugin
 
 
+async def select_slots(plugin, **changes):
+    """Emulate MA storing the submitted fields before notifying the provider."""
+    mass = plugin.mass
+    raw = dict(domain=plugin.domain, instance_id=plugin.instance_id, type="plugin", values=mass.saved)
+    config = ProviderConfig.parse(await plugin.get_config_entries(), raw)
+    config.validate()
+    changed = config.update(changes)
+    config.validate()
+    for key, source in changes.items():
+        if source is None:
+            mass.saved.pop(key, None)
+        else:
+            mass.saved[key] = source
+    await plugin.update_config(config, changed)
+    return await plugin.get_config_entries()
+
+
 async def check_priority(manifest):
+    # Persisted numeric slots must keep their order even if the keys were sorted as strings.
+    sources = [f"account-{n}" for n in range(12)]
+    saved = dict(sorted(priority.slots(sources).items()))
+    assert priority.reconcile(saved, {}, dict.fromkeys(sources)) == sources
+
     mass = TestMass()
     mass.state = CoreState.STARTING
-    mass.add("webdav")
+    mass.add("webdav").name = "WebDav Provider"
     plugin = await make_plugin(mass, manifest)
     await plugin.handle_async_init()
     sync, events = mass.subscribe.call_args.args
     assert EventType.PROVIDERS_UPDATED in events and EventType.CORE_STATE_UPDATED in events
     try:
-        mass.add("tidal").name = "TIDAL"
+        mass.add("tidal").name = "Tidal"
         mass.add("radio").supported_media_types.clear()
         await sync(None)
         assert not mass.saved
         mass.state = CoreState.RUNNING
         await sync(None)
         assert list(plugin.ranks) == ["tidal--test", "webdav--test"]
+        with patch.object(mass.config, "set") as save:
+            await sync(None)
+            save.assert_not_called()
         mass.add("apple").name = "Apple"
         await sync(None)
         assert list(plugin.ranks)[-1] == "apple--test"
-        rows = await plugin.handle_config_action(UP + "webdav--test")
+        rows = await select_slots(plugin, rank_1="webdav--test")
         assert list(plugin.ranks) == ["webdav--test", "tidal--test", "apple--test"]
-        assert any("webdav" in row.label and "首选" in row.label for row in rows if row.label)
-        assert rows[0].hidden and rows[0].value == mass.saved[PRIORITY]
+        fields = [row for row in rows if row.type == ConfigEntryType.STRING]
+        assert all(row.immediate_apply and len(row.options) == 3 for row in fields)
+        assert [row.value for row in fields] == list(plugin.ranks)
+        assert [option.title for option in fields[0].options] == ["WebDAV", "TIDAL", "Apple"]
+        assert mass.saved["rank_2"] == "tidal--test"
+        rows = await select_slots(plugin, rank_2=None)
+        assert mass.saved["rank_2"] == "tidal--test"
+        assert [row.value for row in rows if row.options] == list(plugin.ranks)
         offline = mass.sources.pop("tidal--test")
         await sync(None)
         assert list(plugin.ranks)[1] == "tidal--test"
-        try:
-            await plugin.handle_config_action(UP + "tidal--test")
-        except ActionUnavailable:
-            pass
-        else:
-            raise AssertionError("Stale action changed the order")
+        rows = await select_slots(plugin, rank_3="webdav--test")
+        assert list(plugin.ranks) == ["apple--test", "tidal--test", "webdav--test"]
+        assert all(row.key != "rank_2" for row in rows)
+        await select_slots(plugin, rank_1="tidal--test")
+        assert mass.saved["rank_1"] == "apple--test"
+        await plugin.handle_config_action(priority.RESET)
+        assert mass.saved["rank_2"] == "tidal--test"
         mass.sources[offline.instance_id] = offline
         mass.add("tidal", "tidal--second").name = "TIDAL"
         await sync(None)
         assert list(plugin.ranks)[-1] == "tidal--second"
-        rows = await plugin.handle_config_action(RESET)
+        rows = await plugin.handle_config_action(priority.RESET)
         assert list(plugin.ranks) == ["apple--test", "tidal--second", "tidal--test", "webdav--test"]
-        assert any("tidal--second" in row.label for row in rows if row.label)
+        assert any("tidal--second" in option.title for row in rows for option in row.options)
         del mass.configured["apple--test"], mass.sources["apple--test"]
         await sync(None)
         assert "apple--test" not in plugin.ranks
+        assert "rank_4" not in mass.saved
+        await select_slots(plugin, rank_1="webdav--test", rank_2="tidal--second", rank_3="tidal--test")
+        assert list(plugin.ranks) == ["webdav--test", "tidal--second", "tidal--test"]
     finally:
         await plugin.unload()
     mass.subscribe.return_value.assert_called_once_with()
-    restored = await make_plugin(mass, manifest, mass.saved[PRIORITY])
+    restored = await make_plugin(mass, manifest)
     await restored.handle_async_init()
     try:
         assert restored.ranks == plugin.ranks
@@ -181,12 +216,17 @@ async def check(manifest):
     albums.get_visible_library_item_by_prov_id = AsyncMock(return_value=library)
     albums.get_provider_item = AsyncMock(return_value=library)
 
-    plugin = await make_plugin(mass, manifest, "TIDAL，webdav, tidal, neteasecloudmusic")
+    mass.saved = {
+        priority.LEGACY_ORDER: "tidal--test,webdav--test,neteasecloudmusic--test",
+        "rank_hint": "preserved",
+    }
+    plugin = await make_plugin(mass, manifest)
     handlers = mass.command_handlers
     before = {key: h.target for key, h in handlers.items()}
     await plugin.handle_async_init()
     try:
         assert list(plugin.ranks) == ["tidal--test", "webdav--test", "neteasecloudmusic--test"]
+        assert mass.saved == {**priority.slots(plugin.ranks), "rank_hint": "preserved"}
         assert albums.tracks == before["music/albums/album_tracks"]
         versions = handlers["music/albums/album_versions"].target
         with patch.object(base, "cached_listing", AsyncMock(return_value=[native])):
@@ -217,6 +257,9 @@ async def check(manifest):
         assert await parse_uri(album.uri) == (MediaType.ALBUM, album.provider, album.item_id)
         listing = handlers["music/albums/album_tracks"].target
         assert (await listing("18", "library", limit=1))[0].provider == "tidal--test"
+        await select_slots(plugin, rank_1="webdav--test")
+        assert (await listing("18", "library", limit=1))[0].provider == "webdav--test"
+        await select_slots(plugin, rank_1="tidal--test")
         assert (await listing(album.item_id, album.provider, offset=1))[0].track_number == 2
         queues = SimpleNamespace(mass=mass, domain="player_queues", logger=logging.getLogger("check"))
         resolver = MediaResolver(queues)
