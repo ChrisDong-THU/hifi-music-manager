@@ -6,6 +6,7 @@ from functools import wraps
 from pathlib import Path
 
 import aiohttp
+from yarl import URL
 from music_assistant.models.plugin import PluginProvider
 from music_assistant_models.config_entries import ConfigEntry
 from music_assistant_models.enums import ConfigEntryType
@@ -24,8 +25,23 @@ def options():
     return (
         ConfigEntry(
             key="proxy", type=ConfigEntryType.SECURE_STRING, label="代理地址", required=False,
-            description="支持 HTTP、HTTPS 和 SOCKS5。留空继承配置文件，默认 http://127.0.0.1:7890。"
-                        "保存后会重新加载插件，建议先暂停播放。",
+            description="所有代理功能共用此地址，支持 HTTP、HTTPS 和 SOCKS5。留空时"
+                        "默认 http://127.0.0.1:7890。保存会重载插件，建议先暂停播放。",
+        ),
+        ConfigEntry(
+            key="tidal_enabled", type=ConfigEntryType.BOOLEAN, default_value=True,
+            label="代理 Tidal 音频",
+            description="优先直连，取流失败时自动切换到代理。关闭时使用原生 Tidal 播放。",
+        ),
+        ConfigEntry(
+            key="metadata_enabled", type=ConfigEntryType.BOOLEAN, default_value=True,
+            label="代理元数据",
+            description="通过代理获取 Wikipedia 和 Wikidata 的歌手资料，不影响 Tidal 播放和计时。",
+        ),
+        ConfigEntry(
+            key="archive_enabled", type=ConfigEntryType.BOOLEAN, default_value=True,
+            depends_on="metadata_enabled", label="代理封面档案馆",
+            description="同时代理 Cover Art Archive 的封面查询和图片下载。",
         ),
         number("hold_minutes", "代理保持时间（分钟）", 30, 1, 1440,
                "直连出错后使用代理的时长。到期后在播放时后台检测直连。"),
@@ -40,12 +56,12 @@ def options():
         ConfigEntry(
             key="listen", type=ConfigEntryType.STRING, label="监控地址和端口",
             required=False, advanced=True,
-            description="例如 192.168.1.2:8098。留空继承配置文件，默认自动选择私网 IPv4 和 8098 端口。",
+            description="例如 192.168.1.2:8098。留空时默认自动选择私网 IPv4 和 8098 端口。",
         ),
         ConfigEntry(
             key="allow", type=ConfigEntryType.STRING, label="允许访问监控页的网段",
             required=False, advanced=True,
-            description="例如 192.168.1.0/24，须包含监控地址。留空继承配置文件，默认同一 /24 网段。",
+            description="例如 192.168.1.0/24，须包含监控地址。留空时默认同一 /24 网段。",
         ),
     )
 
@@ -53,12 +69,26 @@ def options():
 def worker_options(config):
     values = {}
     for entry in options():
-        value = config.get_value(entry.key)
+        value = config.get_value(entry.key, entry.default_value)
         if isinstance(value, str):
             value = value.strip()
         if value is not None and value != "":
             values[entry.key] = value
-    return json.dumps(values).encode() + b"\n"
+    return values
+
+
+def metadata_request(request, domains):
+    """Decide per hop, including redirects. Never replace an explicit proxy."""
+    url = request.url
+    if (request.method not in ("GET", "HEAD") or request.proxy is not None
+            or url.scheme != "https" or url.port != 443 or url.user is not None):
+        return False
+    host = url.raw_host or ""
+    for domain in domains:
+        if host == domain or host.endswith("." + domain):
+            # Internet Archive also hosts unrelated content.
+            return domain != "archive.org" or "/mbid-" in url.path
+    return False
 
 
 def compatible(manager):
@@ -75,8 +105,13 @@ def compatible(manager):
             matches("get_stream_details", ("self", "item_id")))
 
 
-class TidalGuard(PluginProvider):
+class NetworkGuard(PluginProvider):
     process = session = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.hooks = {}
+        self.middleware_sessions = []
 
     async def get_config_entries(self):
         if self.process and self.process.returncode is not None:
@@ -88,17 +123,25 @@ class TidalGuard(PluginProvider):
         return options()
 
     async def handle_async_init(self):
-        self.hooks = {}
+        values = worker_options(self.config)
+        if values["metadata_enabled"]:
+            sessions = (self.mass.http_session, self.mass.http_session_no_ssl)
+            if (not callable(getattr(aiohttp.ClientRequest, "update_proxy", None))
+                    or not all(hasattr(s, "_middlewares") for s in sessions)):
+                values["metadata_enabled"] = False
+                self.logger.warning("Metadata proxy unsupported by current HTTP client")
         try:
             from music_assistant.providers.tidal.streaming import TidalStreamingManager as manager
         except ImportError:
             manager = None
         dash, file = compatible(manager)
+        if not values["tidal_enabled"]:
+            dash = file = False
         flags = [flag for flag, ok in (("-dash", dash), ("-file", file)) if ok]
-        payload = worker_options(self.config)
+        payload = json.dumps(values).encode() + b"\n"
         self.process = await asyncio.create_subprocess_exec(
-            str(Path(__file__).with_name("tidal-guard")), "-data", self.mass.storage_path,
-            "-options", *flags, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            str(Path(__file__).with_name("network-guard")), "-data", self.mass.storage_path,
+            *flags, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         )
         try:
             self.process.stdin.write(payload)
@@ -107,7 +150,7 @@ class TidalGuard(PluginProvider):
             if not line:
                 # MA only offers editable options on a loaded provider.
                 await self.stop_worker()
-                self.logger.error("Tidal Guard worker failed to start. Check the provider options.")
+                self.logger.error("Network Guard worker failed to start. Check the provider options.")
                 return
             hello = json.loads(line)
             self.endpoint = hello["url"]
@@ -118,10 +161,28 @@ class TidalGuard(PluginProvider):
                 self.patch(manager, "_fetch_dash_segment", self.segment)
             if file:
                 self.patch(manager, "get_stream_details", self.details)
-            self.logger.info("Tidal Guard monitor on %s", hello["monitor"])
+            if values["metadata_enabled"]:
+                self.install_metadata(sessions, hello)
+            self.logger.info("Network Guard monitor on %s", hello["monitor"])
         except BaseException:
             await self.stop_worker()
             raise
+
+    def install_metadata(self, sessions, hello):
+        domains = tuple(hello["metadata_domains"])
+        endpoint = URL(self.endpoint)
+        auth = "Bearer " + hello["metadata_token"]
+
+        async def route(request, handler):
+            if self.process.returncode is None and metadata_request(request, domains):
+                request.update_proxy(endpoint, None, {"Proxy-Authorization": auth})
+            return await handler(request)
+
+        # Keep existing MA middlewares first. Install once per shared session.
+        self.metadata_middleware = route
+        for session in dict.fromkeys(sessions):
+            session._middlewares = (*session._middlewares, route)
+            self.middleware_sessions.append(session)
 
     def patch(self, manager, name, callback):
         original = getattr(manager, name)
@@ -161,9 +222,15 @@ class TidalGuard(PluginProvider):
         return result
 
     async def stop_worker(self):
-        for name, (manager, original, wrapped) in getattr(self, "hooks", {}).items():
+        for session in self.middleware_sessions:
+            session._middlewares = tuple(
+                item for item in session._middlewares if item is not self.metadata_middleware
+            )
+        self.middleware_sessions.clear()
+        for name, (manager, original, wrapped) in self.hooks.items():
             if getattr(manager, name, None) is wrapped:
                 setattr(manager, name, original)
+        self.hooks.clear()
         if self.session:
             await self.session.close()
         if self.process and self.process.returncode is None:

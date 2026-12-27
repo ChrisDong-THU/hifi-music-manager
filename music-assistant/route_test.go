@@ -31,13 +31,13 @@ func TestFailoverRestartAndRecovery(t *testing.T) {
 	now := time.Unix(10000, 0)
 	clock := func() time.Time { return now }
 	state := filepath.Join(t.TempDir(), "state")
-	r := newRoute(state, clock)
+	r := testRoute(state, clock)
 	request(t, r, true, direct, proxy)
 	if got := r.until.Sub(now); got != 30*time.Minute {
 		t.Fatalf("proxy hold = %v, want 30 minutes", got)
 	}
 	now = now.Add(30*time.Minute - time.Second)
-	r = newRoute(state, clock)
+	r = testRoute(state, clock)
 	request(t, r, true, proxy)
 	now = now.Add(time.Second)
 	if r.snapshot().Mode != "probe" {
@@ -57,7 +57,7 @@ func TestFailoverRestartAndRecovery(t *testing.T) {
 		}
 		checkProbe(t, r, nil)
 	}
-	if newRoute(state, clock).snapshot().Mode != "direct" {
+	if testRoute(state, clock).snapshot().Mode != "direct" {
 		t.Fatal("state not cleared")
 	}
 }
@@ -88,7 +88,7 @@ func checkProbe(t *testing.T, r *route, failure error) {
 }
 
 func TestSingleProbe(t *testing.T) {
-	r := newRoute("", time.Now)
+	r := testRoute("", time.Now)
 	r.until = time.Now().Add(-time.Minute)
 	entered, release := make(chan struct{}), make(chan struct{})
 	defer close(release)
@@ -128,7 +128,7 @@ func TestSingleProbe(t *testing.T) {
 }
 
 func TestCancelAndProxyOutage(t *testing.T) {
-	r := newRoute("", time.Now)
+	r := testRoute("", time.Now)
 	ctx, cancel := context.WithCancel(t.Context())
 	_, err := r.fetch(ctx, true, func(context.Context, int) (block, error) { cancel(); return block{}, errNetwork })
 	if !errors.Is(err, context.Canceled) || !r.until.IsZero() {
@@ -145,7 +145,7 @@ func TestCancelAndProxyOutage(t *testing.T) {
 
 func TestProxyCooldown(t *testing.T) {
 	now := time.Unix(20000, 0)
-	r := newRoute("", func() time.Time { return now })
+	r := testRoute("", func() time.Time { return now })
 	r.until = now.Add(r.policy.hold)
 	request(t, r, true, proxy, direct)
 	now = now.Add(29 * time.Second)
@@ -159,7 +159,7 @@ func TestProxyCooldown(t *testing.T) {
 
 func TestStalledProbeDoesNotStarvePlayer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := newRoute("", time.Now)
+		r := testRoute("", time.Now)
 		r.until = time.Now().Add(-time.Second)
 		start := time.Now()
 		b, err := r.fetch(t.Context(), true, func(ctx context.Context, p int) (block, error) {
@@ -183,7 +183,7 @@ func TestStalledProbeDoesNotStarvePlayer(t *testing.T) {
 
 func TestLateProbeCannotOverrideProxyOutage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := newRoute("", time.Now)
+		r := testRoute("", time.Now)
 		r.until = time.Now().Add(-time.Second)
 		r.policy.required = 1
 		release := make(chan struct{})

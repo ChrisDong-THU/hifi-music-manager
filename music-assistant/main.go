@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"hifi.local/tidal-guard/internal/bandwidth"
+	"hifi.local/network-guard/internal/bandwidth"
 )
 
 func localIP() string {
@@ -29,16 +29,16 @@ func run() error {
 	root := flag.String("data", "/data", "Music Assistant storage")
 	dash := flag.Bool("dash", false, "DASH adapter available")
 	file := flag.Bool("file", false, "file adapter available")
-	options := flag.Bool("options", false, "read Music Assistant options from stdin")
 	flag.Parse()
-	var input io.Reader
-	if *options {
-		input = os.Stdin
-	}
-	cfg, err := loadSettings(*root, input)
+	cfg, err := loadSettings(os.Stdin)
 	if err != nil {
 		return err
 	}
+	hooks := bandwidth.Hooks{Dash: *dash, File: *file}
+	return serve(*root, cfg, hooks)
+}
+
+func serve(root string, cfg settings, hooks bandwidth.Hooks) error {
 	p, err := cfg.proxyURL()
 	if err != nil {
 		return err
@@ -57,32 +57,34 @@ func run() error {
 		return err
 	}
 	defer local.Close()
-	r := newRoute(filepath.Join(*root, "tidal_guard_state.json"), time.Now)
-	r.policy = cfg.policy()
-	s := &server{upstream: newUpstream(r, p), local: "http://" + local.Addr().String(), secret: token(),
-		protocol: p.Scheme, subnet: subnet, links: make(map[string]link), hooks: bandwidth.Hooks{Dash: *dash, File: *file}}
-	if !*dash || !*file {
-		fmt.Fprintln(os.Stderr, "Tidal Guard: 接口兼容性受限，未接入的请求保留原生播放")
+	r := newRoute(filepath.Join(root, "tidal_guard_state.json"), time.Now, cfg.policy())
+	s := &server{
+		upstream:      newUpstream(r, p),
+		metadata:      newMetadata(cfg, p),
+		tidalDisabled: !cfg.TidalEnabled,
+		local:         "http://" + local.Addr().String(),
+		secret:        token(),
+		protocol:      p.Scheme,
+		subnet:        subnet,
+		links:         make(map[string]link),
+		hooks:         hooks,
+	}
+	if cfg.TidalEnabled && (!hooks.Dash || !hooks.File) {
+		fmt.Fprintln(os.Stderr, "Network Guard: 接口兼容性受限，未接入的请求保留原生播放")
 	}
 	done := make(chan error, 3)
 	go func() { _, _ = io.Copy(io.Discard, os.Stdin); done <- nil }()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
-	for listener, handler := range map[net.Listener]http.Handler{local: s.localAPI(), monitor: http.HandlerFunc(s.monitor)} {
-		srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16384}
-		go func() { done <- srv.Serve(listener) }()
-	}
-	// Handshake stays on the private stdout pipe. Close stdin to stop the worker.
-	if err = json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"url": s.local, "token": s.secret, "monitor": monitor.Addr().String(),
-		"timeout_ms": maxAttempts*cfg.TimeoutMS + 1500,
-	}); err != nil {
+	defer signal.Stop(signals)
+	defer r.saveUsage()
+	go func() { done <- serveHTTP(local, s.localAPI()) }()
+	go func() { done <- serveHTTP(monitor, http.HandlerFunc(s.monitor)) }()
+	if err := s.handshake(os.Stdout, monitor.Addr().String(), cfg.TimeoutMS); err != nil {
 		return err
 	}
 	checkpoint := time.NewTicker(30 * time.Second)
 	defer checkpoint.Stop()
-	defer signal.Stop(signals)
-	defer r.saveUsage()
 	for {
 		select {
 		case err = <-done:
@@ -96,9 +98,33 @@ func run() error {
 	}
 }
 
+func serveHTTP(listener net.Listener, handler http.Handler) error {
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		IdleTimeout:       45 * time.Second,
+		MaxHeaderBytes:    16384,
+	}
+	return srv.Serve(listener)
+}
+
+func (s *server) handshake(out io.Writer, monitor string, timeoutMS int) error {
+	// Handshake stays on the private stdout pipe. Close stdin to stop the worker.
+	hello := map[string]any{
+		"url": s.local, "token": s.secret, "monitor": monitor,
+		"timeout_ms": maxAttempts*timeoutMS + 1500,
+	}
+	if s.metadata != nil {
+		hello["metadata_domains"] = s.metadata.domains
+		hello["metadata_token"] = s.metadata.secret
+	}
+	return json.NewEncoder(out).Encode(hello)
+}
+
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "Tidal Guard:", err)
+		fmt.Fprintln(os.Stderr, "Network Guard:", err)
 		os.Exit(1)
 	}
 }

@@ -4,14 +4,14 @@ WebDAV 的内嵌封面由 FFmpeg 读取。即使 WebDAV 来源关闭了 SSL 校�
 
 ## 更新镜像
 
-使用主机上的 `/opt/ma-webdav/create-container.sh` 创建替代容器。普通重启不需要重建。脚本从目标镜像取得 PATH，运行 Tidal Guard 预检，核对挂载、TLS 和日志过滤，再创建一个未启动的容器。无需修改镜像或容器内的文件。
+使用主机上的 `/opt/ma-webdav/create-container.sh` 创建替代容器。普通重启不需要重建。脚本从目标镜像取得 PATH，运行 Network Guard 预检，核对挂载、TLS 和日志过滤，再创建一个未启动的容器。无需修改镜像或容器内的文件。
 
 ```sh
 # IMAGE 是已经下载、核对过的目标镜像，使用明确的标签或镜像 ID
 sudo /opt/ma-webdav/create-container.sh "$IMAGE" music-assistant-next
 ```
 
-创建前核对当前容器参数和外接盘身份。脚本按 nano 的既有部署复用 `music-assistant-data`、`music-assistant-cache` 和 `/opt/tidal-guard`，有新增参数时应先同步到脚本。只有预检通过后才安排停机。按照升级流程备份数据、停止并临时改名旧容器，再把新容器改名为 `music-assistant` 并启动。不要同时运行共享数据卷的两个实例。核对服务器身份和服务状态后再清理旧容器，保留数据卷。涉及数据库迁移时按备份恢复，不直接运行旧镜像。
+创建前核对当前容器参数和外接盘身份。脚本按 nano 的既有部署复用 `music-assistant-data`、`music-assistant-cache` 和 `/opt/network-guard`，有新增参数时应先同步到脚本。只有预检通过后才安排停机。按照升级流程备份数据、停止并临时改名旧容器，再把新容器改名为 `music-assistant` 并启动。不要同时运行共享数据卷的两个实例。核对服务器身份和服务状态后再清理旧容器，保留数据卷。涉及数据库迁移时按备份恢复，不直接运行旧镜像。
 
 ## 主机文件
 

@@ -48,7 +48,7 @@ func TestTLSOverConnect(t *testing.T) {
 	}))
 	defer relay.Close()
 	p, _ := url.Parse(relay.URL)
-	u := newUpstream(newRoute("", time.Now), p)
+	u := newUpstream(testRoute("", time.Now), p)
 	defer u.clients[proxy].CloseIdleConnections()
 	u.clients[proxy].Transport.(*http.Transport).TLSClientConfig = origin.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	u.clients[direct].Transport.(*http.Transport).DialContext = func(context.Context, string, string) (net.Conn, error) { return nil, io.ErrUnexpectedEOF }
@@ -64,7 +64,7 @@ func pair(t *testing.T, origin, relay http.HandlerFunc) (*upstream, string) {
 	t.Cleanup(a.Close)
 	t.Cleanup(b.Close)
 	p, _ := url.Parse(b.URL)
-	return newUpstream(newRoute("", time.Now), p), a.URL + "/part?sig=a%2Fb%3D&x=1"
+	return newUpstream(testRoute("", time.Now), p), a.URL + "/part?sig=a%2Fb%3D&x=1"
 }
 
 func TestTruncatedSegment(t *testing.T) {
@@ -128,7 +128,7 @@ func TestSeekAndRetrySameBlock(t *testing.T) {
 }
 
 func TestMonitorAndCapabilities(t *testing.T) {
-	s := &server{secret: "private", subnet: netip.MustParsePrefix("192.168.1.0/24"), links: map[string]link{}, upstream: &upstream{route: newRoute("", time.Now)}}
+	s := &server{secret: "private", subnet: netip.MustParsePrefix("192.168.1.0/24"), links: map[string]link{}, upstream: &upstream{route: testRoute("", time.Now)}}
 	for _, tc := range []struct {
 		method, path, addr string
 		code               int

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"hifi.local/tidal-guard/internal/bandwidth"
+	"hifi.local/network-guard/internal/bandwidth"
 )
 
 const (
@@ -53,9 +53,9 @@ type route struct {
 	history                 [bandwidth.LiveSeconds + 1]meter
 }
 
-func newRoute(state string, now func() time.Time) *route {
+func newRoute(state string, now func() time.Time, policy policy) *route {
 	start := now()
-	r := &route{policy: defaults().policy(), state: state, now: now, since: start.Unix()}
+	r := &route{policy: policy, state: state, now: now, since: start.Unix()}
 	r.initUsage(start)
 	if state == "" {
 		return r
@@ -80,7 +80,7 @@ func (r *route) switchLocked(delay time.Duration) {
 	}
 	if r.state != "" {
 		if saveAtomic(r.state, []byte(strconv.FormatInt(stamp, 10))) != nil {
-			fmt.Fprintln(os.Stderr, "Tidal Guard: 无法保存计时，重启后将重新判断")
+			fmt.Fprintln(os.Stderr, "Network Guard: 无法保存计时，重启后将重新判断")
 		}
 	}
 }

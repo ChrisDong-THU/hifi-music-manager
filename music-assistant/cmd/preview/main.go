@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	"hifi.local/tidal-guard/internal/bandwidth"
+	"hifi.local/network-guard/internal/bandwidth"
 )
 
 const (

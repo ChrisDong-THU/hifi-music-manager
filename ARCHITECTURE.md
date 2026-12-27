@@ -25,7 +25,7 @@ flowchart LR
 
 共享资源格式由 `shared-library/` 唯一实现。WebDAV 读取正式文件，无需独立索引或后台刷新。
 
-[Tidal Guard](music-assistant/README.md) 是独立安装的 Music Assistant 插件。Python 适配层负责插件选项和 Tidal 接口，Go 子进程负责取流、故障切换和只读监控。插件不访问管理数据库和音乐盘，管理服务的构建与部署不依赖它。
+[Network Guard](music-assistant/README.md) 是独立安装的 Music Assistant 插件。Python 适配层负责插件选项、共享 HTTP 会话和 Tidal 接口。Go 子进程分别处理元数据代理和音频取流，两者独立控制，音频计时和流量不受元数据请求影响。插件不访问管理数据库和音乐盘，管理服务的构建与部署不依赖它。
 
 ## 数据权威与身份
 

@@ -1,9 +1,10 @@
-/tidal_guard/tidal-guard
-/tidal-guard
+/tidal_guard/network-guard
+/network-guard
 /*.exe
 /*.test
-/tidal-guard-*.tar.gz
-/tidal_guard*.json
+/network-guard-*.tar.gz
+/tidal_guard_state.json*
+/tidal_guard_usage.json*
 /nano/*.crt
 /nano/*.pem
 /nano/*.key

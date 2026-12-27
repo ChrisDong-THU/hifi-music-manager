@@ -13,7 +13,7 @@ docker volume inspect music-assistant-data >/dev/null
     echo "External cache is not mounted" >&2
     exit 1
 }
-guard=$(sh /opt/tidal-guard/guard-mount.sh "$image")
+guard=$(sh /opt/network-guard/guard-mount.sh "$image")
 path=$(docker run --rm --network none --entrypoint /bin/sh "$image" -ec '
     test ! -e "$1" && test ! -L "$1" || exit 1
     command -v ffmpeg ffprobe bash sed >/dev/null

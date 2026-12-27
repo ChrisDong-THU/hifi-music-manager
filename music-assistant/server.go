@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"hifi.local/tidal-guard/internal/bandwidth"
+	"hifi.local/network-guard/internal/bandwidth"
 )
 
 //go:embed index.html
@@ -31,6 +31,8 @@ type link struct {
 }
 
 type server struct {
+	metadata                *metadataRelay
+	tidalDisabled           bool
 	upstream                *upstream
 	secret, local, protocol string
 	hooks                   bandwidth.Hooks
@@ -76,7 +78,9 @@ func (s *server) monitor(w http.ResponseWriter, r *http.Request) {
 		state := s.upstream.route.snapshot()
 		state.Protocol = s.protocol
 		state.Hooks = s.hooks
-		state.Ready = s.hooks.Dash && s.hooks.File
+		state.TidalDisabled = s.tidalDisabled
+		state.Metadata = s.metadata.status()
+		state.Ready = s.tidalDisabled || s.hooks.Dash && s.hooks.File
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(state)
 	default:
@@ -135,7 +139,17 @@ func (s *server) localAPI() http.Handler {
 			http.NotFound(w, r)
 		}
 	})
-	return m
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect && s.metadata != nil {
+			s.metadata.ServeHTTP(w, r)
+			return
+		}
+		if s.tidalDisabled {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		m.ServeHTTP(w, r)
+	})
 }
 
 func parseSpan(header string) (int64, int64, error) {

@@ -1,37 +1,49 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 )
 
+func testSettings() settings {
+	return settings{TidalEnabled: true, MetadataEnabled: true, ArchiveEnabled: true,
+		HoldMinutes: 30, RecheckMinutes: 5,
+		Required: 3, FallbackSeconds: 30, TimeoutMS: 5500}
+}
+
+func testRoute(state string, now func() time.Time) *route {
+	return newRoute(state, now, testSettings().policy())
+}
+
 func TestProviderOptions(t *testing.T) {
-	root := t.TempDir()
-	file := []byte(`{"listen":"192.168.0.2:8098","proxy":"http://localhost:7890"}`)
-	if err := os.WriteFile(filepath.Join(root, "tidal_guard.json"), file, 0600); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := loadSettings(root, strings.NewReader(`{
- "proxy":"socks5://localhost:9000","hold_minutes":2,"recheck_minutes":1,
- "required_successes":1,"fallback_seconds":7,"timeout_ms":1200
- }`))
+	input := testSettings()
+	input.Listen = "192.168.0.2:8098"
+	input.TidalEnabled = false
+	input.Proxy = "socks5://localhost:9000"
+	input.HoldMinutes = 2
+	input.RecheckMinutes = 1
+	input.Required = 1
+	input.FallbackSeconds = 7
+	input.TimeoutMS = 1200
+	cfg, err := loadSettings(strings.NewReader(optionsLine(t, input)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	subnet, err := cfg.subnet()
 	if err != nil || subnet.String() != "192.168.0.0/24" || cfg.Listen != "192.168.0.2:8098" {
-		t.Fatal("lost file settings", err)
+		t.Fatal("invalid monitor settings", err)
 	}
 	p, err := cfg.proxyURL()
 	if err != nil || p.Scheme != "socks5" || p.Port() != "9000" {
-		t.Fatal("proxy override not applied", err)
+		t.Fatal("proxy option not applied", err)
 	}
 	now := time.Unix(3000, 0)
-	r := newRoute("", func() time.Time { return now })
-	r.policy = cfg.policy()
+	if cfg.TidalEnabled || !cfg.MetadataEnabled {
+		t.Fatal("independent switches not applied")
+	}
+	r := newRoute("", func() time.Time { return now }, cfg.policy())
 	request(t, r, true, direct, proxy)
 	if r.until.Sub(now) != 2*time.Minute || r.policy.timeout != 1200*time.Millisecond {
 		t.Fatal("incorrect hold or timeout")
@@ -52,10 +64,46 @@ func TestProviderOptions(t *testing.T) {
 	}
 }
 
+func optionsLine(t *testing.T, cfg settings) string {
+	t.Helper()
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data) + "\n"
+}
+
+func TestOptionalSettings(t *testing.T) {
+	cfg, err := loadSettings(strings.NewReader(optionsLine(t, testSettings())))
+	if err != nil || cfg.Proxy != "http://127.0.0.1:7890" || !strings.HasSuffix(cfg.Listen, ":8098") {
+		t.Fatal("incorrect network defaults", err)
+	}
+}
+
+func TestInvalidPolicy(t *testing.T) {
+	for field, invalidate := range map[string]func(*settings){
+		"hold":      func(c *settings) { c.HoldMinutes = 0 },
+		"successes": func(c *settings) { c.Required = 11 },
+		"timeout":   func(c *settings) { c.TimeoutMS = 999 },
+		"fallback":  func(c *settings) { c.FallbackSeconds = -5 },
+		"recheck":   func(c *settings) { c.RecheckMinutes = 61 },
+	} {
+		cfg := testSettings()
+		invalidate(&cfg)
+		if _, err := loadSettings(strings.NewReader(optionsLine(t, cfg))); err == nil {
+			t.Error("accepted invalid", field)
+		}
+	}
+}
+
 func TestInvalidSettings(t *testing.T) {
-	root := t.TempDir()
-	for _, raw := range []string{`{"hold_minutes":0}`, `{"required_successes":11}`, `{"timeout_ms":999}`, `{"fallback_seconds":-5}`, `{"recheck_minutes":61}`, `{"typo":1}`, `{"proxy":"sensitive`} {
-		if _, err := loadSettings(root, strings.NewReader(raw)); err == nil || strings.Contains(err.Error(), "sensitive") {
+	line := optionsLine(t, testSettings())
+	for _, raw := range []string{
+		"", "null\n", "{}\n", strings.TrimSpace(line), strings.TrimSpace(line) + " {}\n",
+		strings.Repeat(" ", 32<<10) + line, "{\"proxy\":\"sensitive\n",
+		"{\"metadata_proxy\":\"sensitive\"," + line[1:],
+	} {
+		if _, err := loadSettings(strings.NewReader(raw)); err == nil || strings.Contains(err.Error(), "sensitive") {
 			t.Fatal("invalid or unsafe option handling")
 		}
 	}

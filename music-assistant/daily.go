@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"hifi.local/tidal-guard/internal/bandwidth"
+	"hifi.local/network-guard/internal/bandwidth"
 )
 
 type dailyUsage struct {
@@ -28,7 +28,7 @@ func (r *route) initUsage(now time.Time) {
 	}
 	var saved dailyUsage
 	if err != nil || json.Unmarshal(data, &saved) != nil || saved.Total[0] < 0 || saved.Total[1] < 0 {
-		fmt.Fprintln(os.Stderr, "Tidal Guard: 无法读取今日流量，将从零开始统计")
+		fmt.Fprintln(os.Stderr, "Network Guard: 无法读取今日流量，将从零开始统计")
 		return
 	}
 	if saved.Day == r.day {
@@ -58,7 +58,7 @@ func (r *route) saveUsage() {
 	data, err := json.Marshal(current)
 	if err != nil || saveAtomic(r.usagePath, data) != nil {
 		if !r.usageWarning {
-			fmt.Fprintln(os.Stderr, "Tidal Guard: 今日流量保存失败，重启后可能缺少部分统计")
+			fmt.Fprintln(os.Stderr, "Network Guard: 今日流量保存失败，重启后可能缺少部分统计")
 			r.usageWarning = true
 		}
 		return

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"hifi.local/tidal-guard/internal/bandwidth"
+	"hifi.local/network-guard/internal/bandwidth"
 )
 
 func TestDailyUsage(t *testing.T) {
@@ -13,11 +13,11 @@ func TestDailyUsage(t *testing.T) {
 	now := time.Date(2026, 12, 31, 15, 59, 58, 0, time.UTC)
 	clock := func() time.Time { return now }
 	state := filepath.Join(t.TempDir(), "state")
-	r := newRoute(state, clock)
+	r := testRoute(state, clock)
 	r.count(direct, 14)
 	r.count(proxy, 27)
 	r.saveUsage()
-	r = newRoute(state, clock)
+	r = testRoute(state, clock)
 	if r.total != [2]int64{14, 27} {
 		t.Fatalf("lost daily counters on restart: %v", r.total)
 	}
@@ -32,7 +32,7 @@ func TestDailyUsage(t *testing.T) {
 	if s.History[bandwidth.LiveSeconds-1][proxy] != 8 {
 		t.Fatal("midnight erased the rolling chart")
 	}
-	if newRoute(state, clock).total != [2]int64{} {
+	if testRoute(state, clock).total != [2]int64{} {
 		t.Fatal("loaded the previous day's checkpoint")
 	}
 	r.count(proxy, 20)

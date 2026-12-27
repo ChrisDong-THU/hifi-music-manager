@@ -55,7 +55,7 @@ python -B scripts/check.py --race
 
 架构检查解析所有平台的 Go 源文件，包括当前系统不会编译的文件，缺失或空目录不会通过。`shared-library` 不允许反向依赖管理服务；`internal/audioquality` 只使用标准库和已采用的 FLAC 解码依赖，不能引入网络、数据库或应用业务层。新增依赖需明确修改规则并审查；规则及门禁自身也有失败用例。
 
-[Tidal Guard 的镜像预检](../music-assistant/README.md) 需要 Docker 和目标 Music Assistant 镜像。它独立验证插件选项、Go 进程启动与卸载，未纳入通用本地检查。
+[Network Guard 的镜像预检](../music-assistant/README.md) 需要 Docker 和目标 Music Assistant 镜像。它独立验证插件选项、Go 进程启动与卸载，未纳入通用本地检查。
 
 ## 构建
 

@@ -1,18 +1,22 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"net/url"
-	"os"
-	"path/filepath"
 	"time"
 )
 
 type settings struct {
+	TidalEnabled    bool `json:"tidal_enabled"`
+	MetadataEnabled bool `json:"metadata_enabled"`
+	ArchiveEnabled  bool `json:"archive_enabled"`
+
 	Listen          string `json:"listen"`
 	Allow           string `json:"allow"`
 	Proxy           string `json:"proxy"`
@@ -21,11 +25,6 @@ type settings struct {
 	Required        int    `json:"required_successes"`
 	FallbackSeconds int    `json:"fallback_seconds"`
 	TimeoutMS       int    `json:"timeout_ms"`
-}
-
-func defaults() settings {
-	return settings{Proxy: "http://127.0.0.1:7890", HoldMinutes: 30, RecheckMinutes: 5,
-		Required: 3, FallbackSeconds: 30, TimeoutMS: 5500}
 }
 
 type policy struct {
@@ -43,24 +42,21 @@ func (c settings) policy() policy {
 	}
 }
 
-// Absent fields inherit the file, then the built-in defaults. Never include
-// input values in errors: the proxy URL may contain credentials.
-func loadSettings(root string, options io.Reader) (settings, error) {
-	cfg := defaults()
-	raw, err := os.ReadFile(filepath.Join(root, "tidal_guard.json"))
-	if err == nil {
-		if json.Unmarshal(raw, &cfg) != nil {
-			return settings{}, errors.New("invalid tidal_guard.json")
-		}
-	} else if !os.IsNotExist(err) {
-		return settings{}, err
+// The parent sends one newline-terminated JSON object, then holds stdin open
+// for the worker's lifetime. Never echo input (it can contain proxy credentials).
+func loadSettings(input io.Reader) (settings, error) {
+	line, err := bufio.NewReaderSize(input, 32<<10).ReadSlice('\n')
+	if err != nil {
+		return settings{}, errors.New("missing or oversized worker options")
 	}
-	if options != nil {
-		decoder := json.NewDecoder(io.LimitReader(options, 32<<10))
-		decoder.DisallowUnknownFields()
-		if decoder.Decode(&cfg) != nil {
-			return settings{}, errors.New("invalid worker options")
-		}
+	var cfg settings
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&cfg) != nil || decoder.Decode(new(any)) != io.EOF {
+		return settings{}, errors.New("invalid worker options")
+	}
+	if cfg.Proxy == "" {
+		cfg.Proxy = "http://127.0.0.1:7890"
 	}
 	if cfg.HoldMinutes < 1 || cfg.HoldMinutes > 1440 || cfg.RecheckMinutes < 1 || cfg.RecheckMinutes > 60 ||
 		cfg.Required < 1 || cfg.Required > 10 || cfg.FallbackSeconds < 1 || cfg.FallbackSeconds > 300 ||
