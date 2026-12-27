@@ -1,4 +1,4 @@
-// Run from music-assistant with go run ./cmd/preview. This standalone server
+// Run from the worker directory with go run ./cmd/preview. This standalone server
 // reads the dashboard on each refresh and never connects to a real upstream.
 package main
 
@@ -75,11 +75,11 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		http.ServeFile(w, r, "index.html")
+		http.ServeFile(w, r, "web/index.html")
 	})
 	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
-		http.ServeFile(w, r, "favicon.svg")
+		http.ServeFile(w, r, "web/favicon.svg")
 	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

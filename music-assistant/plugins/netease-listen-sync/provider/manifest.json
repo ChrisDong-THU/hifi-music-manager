@@ -1,0 +1,13 @@
+{
+  "type": "plugin",
+  "domain": "netease_listens",
+  "name": "NetEase Listen Sync",
+  "description": "仅同步由网易云音乐实际取流的歌曲，可自定义听歌完成条件。",
+  "codeowners": ["@local"],
+  "depends_on": "neteasecloudmusic",
+  "multi_instance": false,
+  "builtin": true,
+  "allow_disable": true,
+  "requirements": [],
+  "icon": "music-note-check"
+}

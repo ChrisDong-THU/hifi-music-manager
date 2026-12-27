@@ -1,19 +1,15 @@
 """Exercise the installed adapter and worker in an isolated Music Assistant image."""
 
 import asyncio
-import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import aiohttp
-import music_assistant.providers as providers
 from music_assistant.providers.tidal.streaming import TidalStreamingManager
 from music_assistant_models.config_entries import ProviderConfig
-from music_assistant_models.provider import ProviderManifest
 from yarl import URL
 
-from tidal_guard import setup
-from tidal_guard.provider import compatible
+from provider import setup
+from provider.plugin import compatible
 
 
 async def check_routes(provider, archive):
@@ -70,14 +66,9 @@ async def check_worker(mass, manifest, config, audio, metadata, archive):
         raise SystemExit("Worker failed shutdown or hook restoration")
 
 
-async def preflight():
+async def check(manifest):
     if not all(compatible(TidalStreamingManager)):
         raise SystemExit("Unsupported Music Assistant Tidal interface")
-    target = Path(next(iter(providers.__path__))) / "tidal_guard"
-    if target.exists():
-        raise SystemExit("Provider name already in use")
-    path = Path(__file__).parent / "tidal_guard" / "manifest.json"
-    manifest = ProviderManifest.from_dict(json.loads(path.read_text()))
     raw = {"domain": manifest.domain, "instance_id": manifest.domain, "type": "plugin"}
     async with aiohttp.ClientSession() as session, aiohttp.ClientSession() as no_ssl:
         mass = SimpleNamespace(storage_path="/tmp", cache=None, http_session=session, http_session_no_ssl=no_ssl)
@@ -98,8 +89,3 @@ async def preflight():
             (False, False, False),
         ):
             await check_worker(mass, manifest, config, audio, metadata, archive)
-    return target
-
-
-if __name__ == "__main__":
-    print(asyncio.run(preflight()))

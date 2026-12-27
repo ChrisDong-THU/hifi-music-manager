@@ -7,7 +7,11 @@ import subprocess
 import sys
 
 PROJECT = Path(__file__).resolve().parents[1]
-MODULES = ('shared-library', 'manager-service', 'music-assistant')
+PLUGIN_MODULES = tuple(
+    worker.relative_to(PROJECT).as_posix()
+    for worker in sorted(PROJECT.glob('music-assistant/plugins/*/worker'))
+)
+MODULES = ('shared-library', 'manager-service', *PLUGIN_MODULES)
 
 
 def run(args, **kwargs):

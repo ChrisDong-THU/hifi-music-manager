@@ -19,10 +19,10 @@ import (
 	"hifi.local/network-guard/internal/bandwidth"
 )
 
-//go:embed index.html
+//go:embed web/index.html
 var dashboard []byte
 
-//go:embed favicon.svg
+//go:embed web/favicon.svg
 var favicon []byte
 
 type link struct {

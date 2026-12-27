@@ -13,7 +13,16 @@ docker volume inspect music-assistant-data >/dev/null
     echo "External cache is not mounted" >&2
     exit 1
 }
-guard=$(sh /opt/network-guard/guard-mount.sh "$image")
+# Network Guard is required on nano. Other plugins are opt-in.
+plugins=()
+for plugin in network-guard netease-listen-sync; do
+    dir="/opt/$plugin"
+    if [[ $plugin != network-guard && ! -d $dir ]]; then
+        continue
+    fi
+    mount_spec=$(sh "$dir/mount.sh" "$image")
+    plugins+=(--mount "$mount_spec")
+done
 path=$(docker run --rm --network none --entrypoint /bin/sh "$image" -ec '
     test ! -e "$1" && test ! -L "$1" || exit 1
     command -v ffmpeg ffprobe bash sed >/dev/null
@@ -50,5 +59,5 @@ with socket.create_connection((\"nano.local\", 8787), timeout=5) as s:
 docker create --name "$name" "${opts[@]}" --restart unless-stopped \
     --mount type=volume,source=music-assistant-data,target=/data \
     --mount type=volume,source=music-assistant-cache,target=/data/.cache,volume-nocopy \
-    --mount "$guard" \
+    "${plugins[@]}" \
     --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 "$image"

@@ -2,5 +2,6 @@
 
 
 async def setup(mass, manifest, config):
-    from .provider import NetworkGuard
+    from .plugin import NetworkGuard
+
     return NetworkGuard(mass, manifest, config)

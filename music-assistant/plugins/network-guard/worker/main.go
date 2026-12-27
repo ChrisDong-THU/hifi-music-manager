@@ -16,6 +16,12 @@ import (
 	"hifi.local/network-guard/internal/bandwidth"
 )
 
+// These filenames identify existing checkpoints in MA's persistent data volume.
+const (
+	stateFile = "tidal_guard_state.json"
+	usageFile = "tidal_guard_usage.json"
+)
+
 func localIP() string {
 	c, err := net.Dial("udp4", "192.0.2.1:9")
 	if err != nil {
@@ -57,7 +63,7 @@ func serve(root string, cfg settings, hooks bandwidth.Hooks) error {
 		return err
 	}
 	defer local.Close()
-	r := newRoute(filepath.Join(root, "tidal_guard_state.json"), time.Now, cfg.policy())
+	r := newRoute(filepath.Join(root, stateFile), time.Now, cfg.policy())
 	s := &server{
 		upstream:      newUpstream(r, p),
 		metadata:      newMetadata(cfg, p),

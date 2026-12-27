@@ -21,7 +21,7 @@ func (r *route) initUsage(now time.Time) {
 	if r.state == "" {
 		return
 	}
-	r.usagePath = filepath.Join(filepath.Dir(r.state), "tidal_guard_usage.json")
+	r.usagePath = filepath.Join(filepath.Dir(r.state), usageFile)
 	data, err := os.ReadFile(r.usagePath)
 	if os.IsNotExist(err) {
 		return

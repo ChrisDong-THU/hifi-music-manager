@@ -4,7 +4,7 @@
 
 | 工具 | 要求 |
 | --- | --- |
-| Go | 1.25 或更高，三个模块均有独立 `go.mod` |
+| Go | 1.25 或更高，各模块均有独立 `go.mod` |
 | Node.js | 22.17 或更高，前端使用锁定的 npm 依赖 |
 | Python | 3.8 或更高，用于部署工具和脚本测试 |
 | OpenSSH | 仅设备预检、安装及验收需要 |
@@ -38,7 +38,7 @@ Windows 也可使用 `scripts/update-manager-local.ps1` 构建并后台更新，
 python -B scripts/check.py
 ```
 
-入口依次校验锁定的前端依赖，运行前端测试与构建，检查全部 Go 源码格式和包依赖边界，在三个模块中执行 `go vet`、`go test`，最后运行部署及脚本测试；Windows 的 Python 脚本测试会执行 5 项隔离的 PowerShell 更新生命周期检查，其他平台按平台条件跳过该测试并报告跳过数量。任何步骤失败都会立即以非零状态退出。依赖缺失或锁文件变化时，前端步骤使用现有的 `npm ci` 校验逻辑；缓存沿用 `downloads/` 下的目录。
+入口依次校验锁定的前端依赖，运行前端测试与构建，检查全部 Go 源码格式和包依赖边界，在各模块中执行 `go vet`、`go test`，最后运行部署及脚本测试；Windows 的 Python 脚本测试会执行 5 项隔离的 PowerShell 更新生命周期检查，其他平台按平台条件跳过该测试并报告跳过数量。任何步骤失败都会立即以非零状态退出。依赖缺失或锁文件变化时，前端步骤使用现有的 `npm ci` 校验逻辑；缓存沿用 `downloads/` 下的目录。
 
 Go 默认使用 `downloads/go-admin/go/bin/` 内的工具链，其次使用 PATH；也可显式指定：
 
@@ -51,11 +51,11 @@ python -B scripts/check.py --race
 
 日常定位可使用 `--scope frontend`、`--scope go` 或 `--scope python`。Go 范围仍会校验前端依赖并重建内嵌资源，防止用过期 UI 验证；仅默认 `all` 范围代表完整检查。
 
-可通过 `--staticcheck /path/to/staticcheck` 在三个 Go 模块中增加静态分析，发现问题同样阻断检查。入口只使用显式指定的现有工具，不自动下载安装。本地已验证的工具组合是 Go 1.27.3 和 `honnef.co/go/tools/cmd/staticcheck@v0.8.2`；该分析器安装要求 Go 1.26 或更新版本，可由开发者按需安装到独立工具目录。项目的最低 Go 版本仍由各模块的 `go.mod` 定义。
+可通过 `--staticcheck /path/to/staticcheck` 在各 Go 模块中增加静态分析，发现问题同样阻断检查。入口只使用显式指定的现有工具，不自动下载安装。本地已验证的工具组合是 Go 1.27.3 和 `honnef.co/go/tools/cmd/staticcheck@v0.8.2`；该分析器安装要求 Go 1.26 或更新版本，可由开发者按需安装到独立工具目录。项目的最低 Go 版本仍由各模块的 `go.mod` 定义。
 
 架构检查解析所有平台的 Go 源文件，包括当前系统不会编译的文件，缺失或空目录不会通过。`shared-library` 不允许反向依赖管理服务；`internal/audioquality` 只使用标准库和已采用的 FLAC 解码依赖，不能引入网络、数据库或应用业务层。新增依赖需明确修改规则并审查；规则及门禁自身也有失败用例。
 
-[Network Guard 的镜像预检](../music-assistant/README.md) 需要 Docker 和目标 Music Assistant 镜像。它独立验证插件选项、Go 进程启动与卸载，未纳入通用本地检查。
+[Music Assistant 插件](../music-assistant/README.md) 的 Go 模块位于 `music-assistant/plugins/<插件名>/worker/`。统一检查覆盖各模块及安装包结构。插件的断网预检需要 Docker 和目标 Music Assistant 镜像，单独验证适配接口、进程启动、行为和卸载。
 
 ## 构建
 

@@ -125,7 +125,7 @@ A Nano deployment can serve the management UI and WebDAV through one ChmlFrp HTT
 | --- | --- |
 | [`manager-service/`](./manager-service) | Go management API, React/MUI frontend, WebDAV, and audio analysis |
 | [`shared-library/`](./shared-library) | Resource formats, disk identities, and safe file access |
-| [`music-assistant/`](./music-assistant) | Network Guard plugin for Music Assistant, with metadata proxying, Tidal failover and a LAN bandwidth monitor |
+| [`music-assistant/`](./music-assistant) | Music Assistant plugins (Network Guard and NetEase Listen Sync), shared packaging tools and nano deployment |
 | [`deployment/`](./deployment) | Offline builds, preflight checks, installation, and failure rollback |
 | [`scripts/`](./scripts) | Local startup, build, and update tools |
 | [`docs/`](./docs) | Development, API, and data rules |

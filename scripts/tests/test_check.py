@@ -60,7 +60,7 @@ class CheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             for module in check.MODULES:
-                (root / module).mkdir()
+                (root / module).mkdir(parents=True)
                 (root / module / 'main.go').write_text('package fixture\n')
 
             def execute(args, **kwargs):
